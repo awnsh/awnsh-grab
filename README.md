@@ -20,6 +20,7 @@ It opens http://127.0.0.1:8765 in your browser. Files are saved to the `download
 
 ## Notes
 
+- TikTok needs the `curl-cffi` extra (included in `requirements.txt`) so requests look like a real browser.
 - If a site stops working, update the downloader: `pip install -U yt-dlp` (`start.bat` does this for you).
 - Private or login-only posts: open **Advanced** and pick the browser you're logged in with.
 - Only download content you have the rights to.
