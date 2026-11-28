@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Awnsh Grab</title>
+<link rel="icon" type="image/svg+xml" href="/static/awnsh.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #fafafa;
+    --surface: #ffffff;
+    --ink: #0a0a0a;
+    --ink-2: #525252;
+    --ink-3: #a3a3a3;
+    --line: #e5e5e5;
+    --line-2: #d4d4d4;
+    --err: #c62828;
+    --r: 4px;
+    --logo-gap: var(--bg);
+    --sans: "Geist", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "Geist Mono", ui-monospace, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased;
+  }
+  .logo { display: block; color: var(--ink); }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 0 24px; }
+
+  /* top bar */
+  .top { border-bottom: 1px solid var(--line); background: var(--bg); }
+  .top .wrap { display: flex; align-items: center; height: 60px; gap: 10px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
+  .brand .logo { width: 30px; height: 19px; }
+  .brand b { font-weight: 600; letter-spacing: -0.01em; }
+  .brand span { color: var(--ink-3); }
+  .top nav { margin-left: auto; display: flex; gap: 18px; font-size: 13px; color: var(--ink-3); }
+  .top nav span.on { color: var(--ink); }
+
+  /* hero */
+  .hero { padding: 72px 0 28px; }
+  h1 { font-size: 44px; line-height: 1.05; letter-spacing: -0.035em; font-weight: 600; margin: 0 0 12px; }
+  .lede { color: var(--ink-2); margin: 0; max-width: 46ch; }
+
+  /* tool */
+  .tool { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+  .field { display: flex; border-bottom: 1px solid var(--line); }
+  .field input {
+    flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink);
+    font: 15px var(--sans); padding: 16px 18px; outline: none;
+  }
+  .field input::placeholder { color: var(--ink-3); }
+  .btn {
+    font: 500 14px var(--sans); border-radius: var(--r); cursor: pointer;
+    border: 1px solid var(--ink); background: var(--ink); color: #fff; padding: 9px 16px;
+  }
+  .btn:hover { background: #262626; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.line { background: transparent; color: var(--ink); border-color: var(--line-2); }
+  .btn.line:hover { border-color: var(--ink); }
+  .field .btn { margin: 8px; }
+
+  .body { padding: 18px; }
+  .empty-tool { display: flex; align-items: center; gap: 14px; color: var(--ink-3); font-size: 14px; }
+  .empty-tool .logo { width: 34px; height: 21px; color: var(--line-2); --logo-gap: var(--surface); }
+
+  .preview { display: none; gap: 16px; }
+  .preview.show { display: flex; }
+  .thumb { width: 160px; aspect-ratio: 16/9; object-fit: cover; border-radius: 2px; background: var(--bg); border: 1px solid var(--line); flex-shrink: 0; }
+  .meta { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+  .meta .src { font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); }
+  .meta .title { font-weight: 500; margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .meta .by { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+
+  .controls { display: none; align-items: center; gap: 8px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .controls.show { display: flex; }
+  .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--r); overflow: hidden; }
+  .seg button { font: 500 13px var(--sans); border: 0; background: transparent; color: var(--ink-2); padding: 8px 16px; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line-2); }
+  .seg button.on { background: var(--ink); color: #fff; }
+  select {
+    font: 13px var(--sans); color: var(--ink); background: var(--surface);
+    border: 1px solid var(--line-2); border-radius: var(--r); padding: 8px 10px;
+  }
+  .controls .go { margin-left: auto; }
+
+  .progress { display: none; margin-top: 18px; }
+  .progress.show { display: block; }
+  .progress .row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-2); }
+  .progress .row .pct { margin-left: auto; font-family: var(--mono); color: var(--ink); }
+  .progress .logo { width: 22px; height: 14px; --logo-gap: var(--surface); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  .track { height: 2px; background: var(--line); margin-top: 10px; }
+  .track div { height: 100%; width: 0; background: var(--ink); transition: width .3s; }
+
+  .msg { font-size: 13px; margin-top: 14px; color: var(--ink-2); }
+  .msg:empty { display: none; }
+  .msg.err { color: var(--err); }
+
+  details { border-top: 1px solid var(--line); padding: 12px 18px; font-size: 13px; color: var(--ink-2); }
+  details summary { cursor: pointer; color: var(--ink-3); }
+  details label { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+
+  /* downloads */
+  .section-head { display: flex; align-items: center; margin: 48px 0 12px; }
+  .section-head h2 { font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3); margin: 0; }
+  .section-head .btn { margin-left: auto; padding: 6px 12px; font-size: 13px; }
+  .list { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+  .item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; font-size: 14px; }
+  .item + .item { border-top: 1px solid var(--line); }
+  .item .tag { font: 500 11px var(--mono); color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 2px; padding: 1px 6px; }
+  .item .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .size { font: 12px var(--mono); color: var(--ink-3); }
+  .item a { color: var(--ink); font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+  .list-empty { padding: 28px 16px; text-align: center; color: var(--ink-3); font-size: 14px; }
+
+  footer { margin: 64px 0 40px; padding-top: 20px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-3); }
+  footer .logo { width: 22px; height: 14px; color: var(--ink-3); }
+  footer .sys { margin-left: auto; font-family: var(--mono); }
+
+  @media (max-width: 560px) {
+    h1 { font-size: 34px; }
+    .hero { padding-top: 48px; }
+    .top nav { display: none; }
+    .thumb { width: 110px; }
+    footer { flex-wrap: wrap; }
+    footer .sys { margin-left: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Awnsh mark -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="awnsh" viewBox="140 10 1700 1060">
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M262 118 C390 175 470 260 540 380 L640 600" stroke="currentColor" stroke-width="190"/>
+      <path d="M1715 118 C1587 175 1507 260 1437 380 L1337 600" stroke="currentColor" stroke-width="190"/>
+      <path d="M640 870 L700 790 L985 345 L1270 790 L1335 870" stroke="var(--logo-gap)" stroke-width="232" stroke-linecap="butt"/>
+      <path d="M252 125 L252 740 C252 905 335 955 445 955 C565 955 640 880 700 790 L985 345 L1270 790 C1330 880 1410 952 1530 952 C1642 952 1725 905 1725 740 L1725 125" stroke="currentColor" stroke-width="196"/>
+    </g>
+  </symbol>
+</svg>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/">
+      <svg class="logo" aria-label="Awnsh"><use href="#awnsh"/></svg>
+      <b>Awnsh</b><span>/ Grab</span>
+    </a>
+    <nav id="nav">
+      <span data-p="youtube">YouTube</span>
+      <span data-p="tiktok">TikTok</span>
+      <span data-p="instagram">Instagram</span>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>Save any clip as<br>MP3 or MP4.</h1>
+    <p class="lede">Paste a YouTube, TikTok or Instagram link. Everything runs on your own computer.</p>
+  </section>
+
+  <div class="tool">
+    <form class="field" id="form">
+      <input type="text" id="url" placeholder="Paste a link" autocomplete="off" spellcheck="false" autofocus>
+      <button class="btn" type="submit" id="fetch">Fetch</button>
+    </form>
+
+    <div class="body">
+      <div class="empty-tool" id="idle">
+        <svg class="logo"><use href="#awnsh"/></svg>
+        Waiting for a link.
+      </div>
+
+      <div class="preview" id="preview">
+        <img class="thumb" id="thumb" alt="" referrerpolicy="no-referrer">
+        <div class="meta">
+          <span class="src" id="src"></span>
+          <span class="title" id="title"></span>
+          <span class="by" id="by"></span>
+        </div>
+      </div>
+
+      <div class="controls" id="controls">
+        <div class="seg" id="fmt">
+          <button type="button" data-f="mp4" class="on">MP4</button>
+          <button type="button" data-f="mp3">MP3</button>
+        </div>
+        <select id="quality" aria-label="Quality"></select>
+        <button class="btn go" id="go">Download</button>
+      </div>
+
+      <div class="progress" id="progress">
+        <div class="row">
+          <svg class="logo"><use href="#awnsh"/></svg>
+          <span id="stage">Starting</span>
+          <span class="pct" id="pct"></span>
+        </div>
+        <div class="track"><div id="fill"></div></div>
+      </div>
+
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <details>
+      <summary>Advanced</summary>
+      <label>Cookies from browser, for private or login-only posts
+        <select id="cookies">
+          <option value="">None</option>
+          <option value="firefox">Firefox</option>
+          <option value="chrome">Chrome</option>
+          <option value="edge">Edge</option>
+          <option value="brave">Brave</option>
+        </select>
+      </label>
+    </details>
+  </div>
+
+  <div class="section-head">
+    <h2>Downloads</h2>
+    <button class="btn line" id="openFolder">Open folder</button>
+  </div>
+  <div class="list" id="history"><div class="list-empty">Nothing downloaded yet.</div></div>
+
+  <footer>
+    <svg class="logo"><use href="#awnsh"/></svg>
+    <span>Awnsh Grab</span>
+    <span class="sys" id="sys"></span>
+  </footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let info = null, format = "mp4";
+const NAMES = { youtube: "YouTube", tiktok: "TikTok", instagram: "Instagram" };
+
+const platformOf = u => /youtu\.?be/.test(u) ? "youtube" : /tiktok\.com/.test(u) ? "tiktok" : /instagr/.test(u) ? "instagram" : null;
+const lightNav = u => { const p = platformOf(u); document.querySelectorAll("#nav span").forEach(s => s.classList.toggle("on", s.dataset.p === p)); };
+
+const fmtTime = s => s == null ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const fmtSize = b => b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : (b / 1e6).toFixed(1) + " MB";
+const show = (id, on) => $(id).classList.toggle("show", on);
+function setMsg(t, err = false) { $("msg").textContent = t; $("msg").classList.toggle("err", err); }
+function setProgress(stage, pct) {
+  show("progress", stage != null);
+  if (stage == null) return;
+  $("stage").textContent = stage;
+  $("pct").textContent = pct != null ? Math.round(pct) + "%" : "";
+  $("fill").style.width = (pct || 0) + "%";
+}
+
+async function api(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || "Something went wrong");
+  return j;
+}
+
+function fillQuality() {
+  const q = $("quality");
+  if (format === "mp3") {
+    q.innerHTML = ["320", "256", "192", "128"].map(k => `<option value="${k}">${k} kbps</option>`).join("");
+  } else {
+    const hs = [...new Set((info?.heights || []).filter(h => h >= 144))];
+    q.innerHTML = `<option value="best">Best quality</option>` + hs.map(h => `<option value="${h}">${h}p</option>`).join("");
+  }
+}
+
+$("url").addEventListener("input", e => lightNav(e.target.value));
+$("url").addEventListener("paste", () => setTimeout(() => { lightNav($("url").value); $("form").requestSubmit(); }, 0));
+
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const url = $("url").value.trim();
+  if (!url) return;
+  $("fetch").disabled = true;
+  setProgress(null); setMsg("Looking up link…");
+  show("preview", false); show("controls", false); $("idle").style.display = "none";
+  try {
+    info = await api("/api/info", { url, cookies: $("cookies").value });
+    $("thumb").src = info.thumbnail || "";
+    $("src").textContent = NAMES[info.platform] || info.platform || "";
+    $("title").textContent = info.title;
+    $("by").textContent = [info.uploader, fmtTime(info.duration)].filter(Boolean).join(" · ");
+    show("preview", true); show("controls", true);
+    fillQuality(); setMsg("");
+  } catch (err) {
+    setMsg(err.message, true); $("idle").style.display = "";
+  }
+  $("fetch").disabled = false;
+});
+
+$("fmt").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  format = b.dataset.f;
+  [...$("fmt").children].forEach(x => x.classList.toggle("on", x === b));
+  fillQuality();
+});
+
+$("go").addEventListener("click", async () => {
+  const url = $("url").value.trim();
+  $("go").disabled = true; setMsg(""); setProgress("Starting", 0);
+  try {
+    const { id } = await api("/api/download", { url, format, quality: $("quality").value, cookies: $("cookies").value });
+    poll(id);
+  } catch (err) { setMsg(err.message, true); setProgress(null); $("go").disabled = false; }
+});
+
+async function poll(id) {
+  const j = await (await fetch("/api/job/" + id)).json();
+  if (j.status === "done") {
+    setProgress(null); setMsg(`Saved ${j.filename}`);
+    addHistory(j);
+    const a = document.createElement("a"); a.href = "/api/file/" + id; a.click();
+    $("go").disabled = false;
+    return;
+  }
+  if (j.status === "error") { setProgress(null); setMsg(j.error, true); $("go").disabled = false; return; }
+  let stage = j.stage;
+  if (j.status === "downloading" && j.speed) stage += ` · ${(j.speed / 1e6).toFixed(1)} MB/s` + (j.eta != null ? ` · ${fmtTime(j.eta)} left` : "");
+  setProgress(stage, j.status === "downloading" ? j.percent : 100);
+  setTimeout(() => poll(id), 500);
+}
+
+function addHistory(j) {
+  const h = $("history");
+  h.querySelector(".list-empty")?.remove();
+  const el = document.createElement("div");
+  el.className = "item";
+  el.innerHTML = `<span class="tag">${j.format.toUpperCase()}</span><span class="name"></span><span class="size">${fmtSize(j.size)}</span><a href="/api/file/${j.id}">Save</a>`;
+  el.querySelector(".name").textContent = j.filename;
+  h.prepend(el);
+}
+
+$("openFolder").addEventListener("click", () => fetch("/api/open-folder", { method: "POST", body: "{}" }));
+
+fetch("/api/status").then(r => r.json()).then(s => {
+  $("sys").textContent = `yt-dlp ${s.yt_dlp} · ffmpeg ${s.ffmpeg ? "ok" : "missing"}`;
+});
+</script>
+</body>
+</html>

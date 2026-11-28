@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="140 10 1700 1060" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <title>Awnsh</title>
+  <!-- inner diagonals (sit underneath the main ribbon) -->
+  <path d="M262 118 C390 175 470 260 540 380 L640 600" stroke="currentColor" stroke-width="190"/>
+  <path d="M1715 118 C1587 175 1507 260 1437 380 L1337 600" stroke="currentColor" stroke-width="190"/>
+  <!-- knockout gap where the ribbon crosses over -->
+  <path d="M640 870 L700 790 L985 345 L1270 790 L1335 870" stroke="var(--logo-gap, #fff)" stroke-width="232" stroke-linecap="butt"/>
+  <!-- main ribbon -->
+  <path d="M252 125 L252 740 C252 905 335 955 445 955 C565 955 640 880 700 790 L985 345 L1270 790 C1330 880 1410 952 1530 952 C1642 952 1725 905 1725 740 L1725 125" stroke="currentColor" stroke-width="196"/>
+</svg>
