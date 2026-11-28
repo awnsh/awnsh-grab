@@ -112,7 +112,21 @@
 
   details { border-top: 1px solid var(--line); padding: 12px 18px; font-size: 13px; color: var(--ink-2); }
   details summary { cursor: pointer; color: var(--ink-3); }
-  details label { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+  details summary { display: flex; align-items: center; gap: 8px; list-style: none; }
+  details summary::before { content: "+"; font-family: var(--mono); width: 10px; }
+  details[open] summary::before { content: "–"; }
+  details p, details ol { margin: 12px 0 0; max-width: 60ch; }
+  details ol { padding-left: 20px; }
+  details li { margin: 4px 0; }
+  details a { color: var(--ink); text-underline-offset: 3px; }
+  .pill { font: 500 11px var(--mono); border: 1px solid var(--line-2); border-radius: 2px; padding: 0 6px; color: var(--ink-3); }
+  .pill.on { color: var(--ink); border-color: var(--ink); }
+  .cookie-row { display: flex; gap: 8px; margin-top: 14px; }
+  .btn.file { display: inline-block; font-size: 13px; padding: 7px 12px; }
+  .fine { font-size: 12px; color: var(--ink-3); }
+  .note { font-size: 13px; color: var(--ink-2); margin-top: 6px; }
+  .note:empty { display: none; }
+  .seg button:disabled { color: var(--ink-3); cursor: not-allowed; text-decoration: line-through; }
 
   /* downloads */
   .section-head { display: flex; align-items: center; margin: 48px 0 12px; }
@@ -197,6 +211,7 @@
           <span class="src" id="src"></span>
           <span class="title" id="title"></span>
           <span class="by" id="by"></span>
+          <span class="note" id="note"></span>
         </div>
       </div>
 
@@ -221,17 +236,19 @@
       <div class="msg" id="msg"></div>
     </div>
 
-    <details>
-      <summary>Advanced</summary>
-      <label>Cookies from browser, for private or login-only posts
-        <select id="cookies">
-          <option value="">None</option>
-          <option value="firefox">Firefox</option>
-          <option value="chrome">Chrome</option>
-          <option value="edge">Edge</option>
-          <option value="brave">Brave</option>
-        </select>
-      </label>
+    <details id="iglogin">
+      <summary>Instagram login <span class="pill" id="igState">Not connected</span></summary>
+      <p>Instagram hides most posts, and strips the audio, unless you're logged in. Connect your account once:</p>
+      <ol>
+        <li>In Chrome, install the <a href="https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc" target="_blank" rel="noopener">Get cookies.txt LOCALLY</a> extension.</li>
+        <li>Log in at instagram.com, click the extension and press <b>Export</b>.</li>
+        <li>Choose that file here.</li>
+      </ol>
+      <div class="cookie-row">
+        <label class="btn line file">Choose cookies.txt<input type="file" id="cookieFile" accept=".txt,text/plain" hidden></label>
+        <button class="btn line" type="button" id="cookieRemove" hidden>Disconnect</button>
+      </div>
+      <p class="fine">The file stays on this computer, next to app.py. It's never uploaded or committed to Git. It works like a password, so don't share it.</p>
     </details>
   </div>
 
@@ -298,13 +315,13 @@ $("form").addEventListener("submit", async e => {
   setProgress(null); setMsg("Looking up link…");
   show("preview", false); show("controls", false); $("idle").style.display = "none";
   try {
-    info = await api("/api/info", { url, cookies: $("cookies").value });
+    info = await api("/api/info", { url });
     $("thumb").src = info.thumbnail || "";
     $("src").textContent = NAMES[info.platform] || info.platform || "";
     $("title").textContent = info.title;
     $("by").textContent = [info.uploader, fmtTime(info.duration)].filter(Boolean).join(" · ");
     show("preview", true); show("controls", true);
-    fillQuality(); setMsg("");
+    applyAudio(); fillQuality(); setMsg("");
   } catch (err) {
     setMsg(err.message, true); $("idle").style.display = "";
   }
@@ -322,7 +339,7 @@ $("go").addEventListener("click", async () => {
   const url = $("url").value.trim();
   $("go").disabled = true; setMsg(""); setProgress("Starting", 0);
   try {
-    const { id } = await api("/api/download", { url, format, quality: $("quality").value, cookies: $("cookies").value });
+    const { id } = await api("/api/download", { url, format, quality: $("quality").value });
     poll(id);
   } catch (err) { setMsg(err.message, true); setProgress(null); $("go").disabled = false; }
 });
@@ -353,10 +370,46 @@ function addHistory(j) {
   h.prepend(el);
 }
 
+// No audio track (e.g. logged-out Instagram): warn and block MP3.
+function applyAudio() {
+  const mp3 = $("fmt").querySelector('[data-f="mp3"]');
+  const silent = info && info.has_audio === false;
+  mp3.disabled = silent;
+  if (silent && format === "mp3") $("fmt").querySelector('[data-f="mp4"]').click();
+  let note = "";
+  if (silent) {
+    note = "This video has no sound, so MP3 is off.";
+    if (info.platform === "instagram" && !igConnected) note += " Instagram removes audio when you're logged out. Connect Instagram below.";
+  }
+  $("note").textContent = note;
+}
+
+// Instagram login (cookies.txt)
+let igConnected = false;
+function setIg(on, hasFile) {
+  igConnected = on;
+  $("igState").textContent = on ? "Connected" : hasFile ? "No Instagram session in file" : "Not connected";
+  $("igState").classList.toggle("on", on);
+  $("cookieRemove").hidden = !hasFile;
+}
+$("cookieFile").addEventListener("change", async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const r = await api("/api/cookies", { text: await f.text() });
+    setIg(r.instagram, true);
+    setMsg(r.instagram ? "Instagram connected." : "Saved, but that file has no Instagram login. Export it while on instagram.com.", !r.instagram);
+  } catch (err) { setMsg(err.message, true); }
+  e.target.value = "";
+});
+$("cookieRemove").addEventListener("click", async () => {
+  await api("/api/cookies/remove", {}); setIg(false, false); setMsg("Instagram disconnected.");
+});
+
 $("openFolder").addEventListener("click", () => fetch("/api/open-folder", { method: "POST", body: "{}" }));
 
 fetch("/api/status").then(r => r.json()).then(s => {
   $("sys").textContent = `yt-dlp ${s.yt_dlp} · ffmpeg ${s.ffmpeg ? "ok" : "missing"}`;
+  setIg(s.instagram, s.cookies);
 });
 </script>
 </body>

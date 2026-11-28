@@ -22,5 +22,5 @@ It opens http://127.0.0.1:8765 in your browser. Files are saved to the `download
 
 - TikTok needs the `curl-cffi` extra (included in `requirements.txt`) so requests look like a real browser.
 - If a site stops working, update the downloader: `pip install -U yt-dlp` (`start.bat` does this for you).
-- Private or login-only posts: open **Advanced** and pick the browser you're logged in with.
+- **Instagram** hides most posts and strips audio for logged-out visitors. Open **Instagram login** on the page and add a `cookies.txt` exported with the *Get cookies.txt LOCALLY* Chrome extension while logged in to instagram.com. The file stays next to `app.py` and is git-ignored. Treat it like a password.
 - Only download content you have the rights to.

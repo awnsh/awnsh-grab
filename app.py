@@ -8,6 +8,7 @@ and uses yt-dlp + ffmpeg to do the actual work.
 """
 
 import json
+import re
 import os
 import shutil
 import threading
@@ -26,6 +27,7 @@ DOWNLOADS = ROOT / "downloads"
 DOWNLOADS.mkdir(exist_ok=True)
 INDEX_HTML = ROOT / "index.html"
 STATIC = ROOT / "static"
+COOKIES = ROOT / "cookies.txt"  # your own login cookies - git-ignored, never committed
 
 FFMPEG = shutil.which("ffmpeg")
 JOBS: dict[str, dict] = {}
@@ -58,14 +60,43 @@ def base_opts(cookies_browser: str | None = None) -> dict:
         opts["ffmpeg_location"] = str(Path(FFMPEG).parent)
     if cookies_browser:
         opts["cookiesfrombrowser"] = (cookies_browser,)
+    elif COOKIES.exists():
+        opts["cookiefile"] = str(COOKIES)
     return opts
 
 
-def clean_error(e: Exception) -> str:
-    msg = str(e).replace("ERROR: ", "")
-    # strip ANSI colour codes yt-dlp sometimes adds
-    import re
-    return re.sub(r"\x1b\[[0-9;]*m", "", msg).strip()
+def instagram_logged_in() -> bool:
+    """True when cookies.txt holds an Instagram session cookie."""
+    if not COOKIES.exists():
+        return False
+    for line in COOKIES.read_text(encoding="utf-8", errors="ignore").splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 7 and "instagram.com" in parts[0] and parts[5] == "sessionid":
+            return True
+    return False
+
+
+def clean_error(e: Exception, url: str = "") -> str:
+    msg = re.sub(r"\x1b\[[0-9;]*m", "", str(e).replace("ERROR: ", "")).strip()
+    low = msg.lower()
+    ig = detect_platform(url) == "instagram"
+
+    if any(k in low for k in ("decrypt", "cookie database", "could not copy", "cookies from browser")):
+        return ("Couldn't read that browser's cookies (Chrome and Edge lock them). "
+                "Use 'Instagram login' with a cookies.txt file instead.")
+    if ig and any(k in low for k in ("empty media response", "login required", "rate-limit",
+                                     "not available", "requested content", "private")):
+        if instagram_logged_in():
+            return ("Instagram refused this post even with your login. It may be private, deleted, "
+                    "or your cookies.txt has expired - export a fresh one.")
+        return ("Instagram only shows this post to logged-in users. "
+                "Open 'Instagram login' below and add your cookies.txt.")
+    if any(k in low for k in ("does not contain any stream", "no audio", "audio codec")):
+        msg = "This video has no audio track, so it can't be made into an MP3."
+        if ig and not instagram_logged_in():
+            msg += " Instagram strips audio for logged-out downloads - add your login under 'Instagram login'."
+        return msg
+    return msg
 
 
 def update_job(job_id: str, **kw):
@@ -85,7 +116,9 @@ def get_info(url: str, cookies_browser: str | None) -> dict:
         {f.get("height") for f in info.get("formats") or [] if f.get("height") and f.get("vcodec") != "none"},
         reverse=True,
     )
+    fmts = info.get("formats") or []
     return {
+        "has_audio": not fmts or any(f.get("acodec") != "none" for f in fmts),
         "title": info.get("title") or info.get("description", "")[:80] or "Untitled",
         "uploader": info.get("uploader") or info.get("channel") or info.get("uploader_id"),
         "thumbnail": info.get("thumbnail"),
@@ -173,7 +206,7 @@ def run_download(job_id: str, url: str, fmt: str, quality: str, cookies_browser:
         update_job(job_id, status="done", percent=100, stage="Ready",
                    filename=path.name, size=path.stat().st_size)
     except Exception as e:  # noqa: BLE001
-        update_job(job_id, status="error", error=clean_error(e))
+        update_job(job_id, status="error", error=clean_error(e, url))
 
 
 # ---------------------------------------------------------------- HTTP
@@ -222,7 +255,8 @@ class Handler(BaseHTTPRequestHandler):
             self.serve_file(path.rsplit("/", 1)[-1])
         elif path == "/api/status":
             self.send_json({"ffmpeg": bool(FFMPEG), "yt_dlp": yt_dlp.version.__version__,
-                            "folder": str(DOWNLOADS)})
+                            "folder": str(DOWNLOADS), "cookies": COOKIES.exists(),
+                            "instagram": instagram_logged_in()})
         else:
             self.send_error(404)
 
@@ -245,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 self.send_json(get_info(url, cookies))
             except Exception as e:  # noqa: BLE001
-                self.send_json({"error": clean_error(e)}, 400)
+                self.send_json({"error": clean_error(e, url)}, 400)
 
         elif path == "/api/download":
             fmt = "mp3" if data.get("format") == "mp3" else "mp4"
@@ -257,6 +291,20 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=run_download, args=(job_id, url, fmt, quality, cookies),
                              daemon=True).start()
             self.send_json({"id": job_id})
+
+        elif path == "/api/cookies":
+            text = data.get("text") or ""
+            rows = [l for l in text.splitlines() if l.strip() and not l.startswith("#")]
+            if not rows or not all(len(l.split("\t")) >= 7 for l in rows[:20]):
+                return self.send_json({"error": "That isn't a cookies.txt file (Netscape format)."}, 400)
+            if not text.startswith("#"):
+                text = "# Netscape HTTP Cookie File\n" + text
+            COOKIES.write_text(text, encoding="utf-8")
+            self.send_json({"ok": True, "instagram": instagram_logged_in()})
+
+        elif path == "/api/cookies/remove":
+            COOKIES.unlink(missing_ok=True)
+            self.send_json({"ok": True})
 
         elif path == "/api/open-folder":
             os.startfile(DOWNLOADS)  # Windows only
