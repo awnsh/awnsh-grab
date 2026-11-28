@@ -7,6 +7,8 @@ and uses yt-dlp + ffmpeg to do the actual work.
     python app.py
 """
 
+import hashlib
+import hmac
 import json
 import re
 import os
@@ -15,19 +17,30 @@ import threading
 import time
 import uuid
 import webbrowser
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import yt_dlp
 
-HOST, PORT = "127.0.0.1", 8765
+# Local: http://127.0.0.1:8765.  Hosted (Render sets $PORT): listens on 0.0.0.0, password required.
+SERVER_MODE = "PORT" in os.environ
+PORT = int(os.environ.get("PORT", 8765))
+HOST = "0.0.0.0" if SERVER_MODE else "127.0.0.1"
+PASSWORD = os.environ.get("GRAB_PASSWORD", "")
+AUTH_TOKEN = hashlib.sha256(f"awnsh-grab:{PASSWORD}".encode()).hexdigest() if PASSWORD else ""
+MAX_PARALLEL = threading.BoundedSemaphore(2 if SERVER_MODE else 4)
 ROOT = Path(__file__).resolve().parent
 DOWNLOADS = ROOT / "downloads"
 DOWNLOADS.mkdir(exist_ok=True)
 INDEX_HTML = ROOT / "index.html"
+LOGIN_HTML = ROOT / "login.html"
 STATIC = ROOT / "static"
 COOKIES = ROOT / "cookies.txt"  # your own login cookies - git-ignored, never committed
+RENDER_SECRET_COOKIES = Path("/etc/secrets/cookies.txt")  # optional Render "Secret File"
+if RENDER_SECRET_COOKIES.exists() and not COOKIES.exists():
+    shutil.copyfile(RENDER_SECRET_COOKIES, COOKIES)  # yt-dlp needs a writable copy
 
 FFMPEG = shutil.which("ffmpeg")
 JOBS: dict[str, dict] = {}
@@ -194,7 +207,7 @@ def run_download(job_id: str, url: str, fmt: str, quality: str, cookies_browser:
         })
 
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with MAX_PARALLEL, yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)
         if info.get("_type") == "playlist" and info.get("entries"):
             info = next(e for e in info["entries"] if e)
@@ -227,16 +240,65 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def send_html(self, fp: Path):
+        body = fp.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def redirect(self, to: str, cookie: str | None = None):
+        self.send_response(303)
+        self.send_header("Location", to)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    # -- password lock (only when GRAB_PASSWORD is set)
+    def authed(self) -> bool:
+        if not PASSWORD:
+            return True
+        morsel = SimpleCookie(self.headers.get("Cookie", "")).get("grab_auth")
+        return bool(morsel) and hmac.compare_digest(morsel.value, AUTH_TOKEN)
+
+    def auth_cookie(self, value: str, max_age: int) -> str:
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        return f"grab_auth={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}"
+
+    def guard(self, path: str) -> bool:
+        """Return True if the request may continue; otherwise answer it."""
+        if self.authed() or path in ("/login", "/healthz") or path.startswith("/static/"):
+            return True
+        if path.startswith("/api/"):
+            self.send_json({"error": "Locked - log in again."}, 401)
+        else:
+            self.redirect("/login")
+        return False
+
+    def handle_login(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        given = parse_qs(self.rfile.read(n).decode("utf-8", "ignore")).get("password", [""])[0]
+        if PASSWORD and hmac.compare_digest(given.encode(), PASSWORD.encode()):
+            return self.redirect("/", self.auth_cookie(AUTH_TOKEN, 60 * 60 * 24 * 30))
+        time.sleep(1.5)  # slow down guessing
+        self.redirect("/login?e=1")
+
     # -- routes
     def do_GET(self):
         path = urlparse(self.path).path
+        if path == "/healthz":
+            return self.send_json({"ok": True})
+        if path == "/login":
+            return self.redirect("/") if self.authed() else self.send_html(LOGIN_HTML)
+        if path == "/logout":
+            return self.redirect("/login", self.auth_cookie("", 0))
+        if not self.guard(path):
+            return
         if path in ("/", "/index.html"):
-            body = INDEX_HTML.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self.send_html(INDEX_HTML)
         elif path.startswith("/static/"):
             fp = (STATIC / path[len("/static/"):]).resolve()
             if STATIC not in fp.parents or not fp.is_file():
@@ -256,21 +318,24 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/status":
             self.send_json({"ffmpeg": bool(FFMPEG), "yt_dlp": yt_dlp.version.__version__,
                             "folder": str(DOWNLOADS), "cookies": COOKIES.exists(),
+                            "server": SERVER_MODE, "auth": bool(PASSWORD),
                             "instagram": instagram_logged_in()})
         else:
             self.send_error(404)
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/login":
+            return self.handle_login()
+        if not self.guard(path):
+            return
         try:
             data = self.read_json()
         except json.JSONDecodeError:
             return self.send_json({"error": "Bad JSON"}, 400)
 
         url = (data.get("url") or "").strip()
-        cookies = data.get("cookies") or None
-        if cookies not in (None, "firefox", "chrome", "edge", "brave"):
-            cookies = None
+        cookies = None  # login comes from cookies.txt only
 
         if path in ("/api/info", "/api/download") and not url.startswith(("http://", "https://")):
             return self.send_json({"error": "Paste a full link starting with https://"}, 400)
@@ -307,6 +372,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ok": True})
 
         elif path == "/api/open-folder":
+            if SERVER_MODE or not hasattr(os, "startfile"):
+                return self.send_json({"error": "Not available on the hosted version"}, 400)
             os.startfile(DOWNLOADS)  # Windows only
             self.send_json({"ok": True})
         else:
@@ -329,15 +396,35 @@ class Handler(BaseHTTPRequestHandler):
             shutil.copyfileobj(f, self.wfile)
 
 
+def cleanup_loop():
+    """Hosted version: delete files and jobs older than an hour so the disk never fills."""
+    while True:
+        cutoff = time.time() - 3600
+        for f in DOWNLOADS.iterdir():
+            try:
+                if f.is_file() and f.stat().st_mtime < cutoff:
+                    f.unlink()
+            except OSError:
+                pass
+        with JOBS_LOCK:
+            for jid in [j for j, v in JOBS.items() if v.get("created", 0) < cutoff]:
+                JOBS.pop(jid, None)
+        time.sleep(600)
+
+
 def main():
+    if SERVER_MODE and not PASSWORD:
+        raise SystemExit("Refusing to start: set the GRAB_PASSWORD environment variable first.")
     if not FFMPEG:
         print("WARNING: ffmpeg not found on PATH - MP3 conversion and HD MP4 merging won't work.")
         print("         Install it with:  winget install Gyan.FFmpeg")
     server = ThreadingHTTPServer((HOST, PORT), Handler)
-    url = f"http://{HOST}:{PORT}"
-    print(f"Grab is running at {url}  (Ctrl+C to stop)")
-    print(f"Files are saved to {DOWNLOADS}")
-    if not os.environ.get("GRAB_NO_BROWSER"):
+    url = f"http://{'127.0.0.1' if HOST == '0.0.0.0' else HOST}:{PORT}"
+    print(f"Grab is running at {url}  (Ctrl+C to stop)", flush=True)
+    print(f"Files are saved to {DOWNLOADS}", flush=True)
+    if SERVER_MODE:
+        threading.Thread(target=cleanup_loop, daemon=True).start()
+    elif not os.environ.get("GRAB_NO_BROWSER"):
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
         server.serve_forever()

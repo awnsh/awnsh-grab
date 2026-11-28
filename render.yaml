@@ -1,0 +1,11 @@
+# Render Blueprint - https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: awnsh-grab
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: GRAB_PASSWORD   # you'll be asked to type this when you deploy
+        sync: false
