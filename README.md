@@ -34,5 +34,5 @@ YouTube sometimes blocks cloud servers ("confirm you're not a bot"). TikTok and 
 
 - TikTok needs the `curl-cffi` extra (included in `requirements.txt`) so requests look like a real browser.
 - If a site stops working, update the downloader: `pip install -U yt-dlp` (`start.bat` does this for you).
-- **Instagram** hides most posts and strips audio for logged-out visitors. Open **Instagram login** on the page and add a `cookies.txt` exported with the *Get cookies.txt LOCALLY* Chrome extension while logged in to instagram.com. The file stays next to `app.py` and is git-ignored. Treat it like a password.
+- **Age-restricted, sensitive or login-only videos** need you signed in. Open **Accounts** on the page and add a `cookies.txt` exported with the *Get cookies.txt LOCALLY* Chrome extension while signed in to YouTube, TikTok and/or Instagram (one file per site is fine, they're merged). The account must be 18+. For YouTube, export from an Incognito window and close it afterwards. The file stays next to `app.py`, is git-ignored, and works like a password.
 - Only download content you have the rights to.

@@ -123,6 +123,12 @@
   .pill { font: 500 11px var(--mono); border: 1px solid var(--line-2); border-radius: 2px; padding: 0 6px; color: var(--ink-3); }
   .pill.on { color: var(--ink); border-color: var(--ink); }
   .cookie-row { display: flex; gap: 8px; margin-top: 14px; }
+  .accounts { margin-top: 14px; border: 1px solid var(--line); border-radius: var(--r); max-width: 420px; }
+  .acct { display: flex; align-items: center; gap: 10px; padding: 8px 12px; color: var(--ink); }
+  .acct + .acct { border-top: 1px solid var(--line); }
+  .acct .pill { margin-left: auto; }
+  .acct button { font: 12px var(--sans); background: none; border: 0; color: var(--ink-3); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; padding: 0; }
+  .acct button:hover { color: var(--ink); }
   .btn.file { display: inline-block; font-size: 13px; padding: 7px 12px; }
   .fine { font-size: 12px; color: var(--ink-3); }
   .note { font-size: 13px; color: var(--ink-2); margin-top: 6px; }
@@ -239,18 +245,20 @@
     </div>
 
     <details id="iglogin">
-      <summary>Instagram login <span class="pill" id="igState">Not connected</span></summary>
-      <p>Instagram hides most posts, and strips the audio, unless you're logged in. Connect your account once:</p>
+      <summary>Accounts <span class="pill" id="igState">None connected</span></summary>
+      <p>Age-restricted and "sensitive" videos only download when you're signed in with an 18+ account. Instagram also hides most posts, and their sound, from logged-out visitors. Connect each site once:</p>
       <ol>
         <li>In Chrome, install the <a href="https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc" target="_blank" rel="noopener">Get cookies.txt LOCALLY</a> extension.</li>
-        <li>Log in at instagram.com, click the extension and press <b>Export</b>.</li>
-        <li>Choose that file here.</li>
+        <li>Sign in at youtube.com, tiktok.com or instagram.com, click the extension and press <b>Export</b>.</li>
+        <li>Choose that file here. Repeat for each site; they're all kept together.</li>
       </ol>
+      <p class="fine">YouTube tip: do the export in an Incognito window (allow the extension in Incognito first), then close that window. Otherwise YouTube refreshes your login and the file stops working sooner.</p>
+      <div class="accounts" id="accounts"></div>
       <div class="cookie-row">
-        <label class="btn line file">Choose cookies.txt<input type="file" id="cookieFile" accept=".txt,text/plain" hidden></label>
-        <button class="btn line" type="button" id="cookieRemove" hidden>Disconnect</button>
+        <label class="btn line file">Choose cookies.txt<input type="file" id="cookieFile" accept=".txt,text/plain" multiple hidden></label>
+        <button class="btn line" type="button" id="cookieRemove" hidden>Disconnect all</button>
       </div>
-      <p class="fine">The file stays on this computer, next to app.py. It's never uploaded or committed to Git. It works like a password, so don't share it.</p>
+      <p class="fine" id="privacyNote">The file stays on this computer, next to app.py. It's never uploaded or committed to Git. It works like a password, so don't share it.</p>
     </details>
   </div>
 
@@ -382,30 +390,48 @@ function applyAudio() {
   let note = "";
   if (silent) {
     note = "This video has no sound, so MP3 is off.";
-    if (info.platform === "instagram" && !igConnected) note += " Instagram removes audio when you're logged out. Connect Instagram below.";
+    if (info.platform === "instagram" && !accounts.instagram) note += " Instagram removes audio when you're logged out. Connect Instagram under Accounts.";
   }
   $("note").textContent = note;
 }
 
-// Instagram login (cookies.txt)
-let igConnected = false;
-function setIg(on, hasFile) {
-  igConnected = on;
-  $("igState").textContent = on ? "Connected" : hasFile ? "No Instagram session in file" : "Not connected";
-  $("igState").classList.toggle("on", on);
+// Accounts (cookies.txt logins for YouTube / TikTok / Instagram)
+let accounts = {};
+function renderAccounts(acc, hasFile) {
+  accounts = acc || {};
+  const on = Object.keys(NAMES).filter(k => accounts[k]);
+  $("igState").textContent = on.length ? on.map(k => NAMES[k]).join(", ") : "None connected";
+  $("igState").classList.toggle("on", on.length > 0);
+  $("accounts").innerHTML = Object.keys(NAMES).map(k => `
+    <div class="acct">${NAMES[k]}
+      ${accounts[k] ? `<button type="button" data-site="${k}">Disconnect</button>` : ""}
+      <span class="pill ${accounts[k] ? "on" : ""}">${accounts[k] ? "Connected" : "Not connected"}</span>
+    </div>`).join("");
   $("cookieRemove").hidden = !hasFile;
 }
+$("accounts").addEventListener("click", async e => {
+  const site = e.target.closest("button")?.dataset.site; if (!site) return;
+  const r = await api("/api/cookies/remove", { site });
+  renderAccounts(r.accounts, Object.values(r.accounts).some(Boolean)); setMsg(`${NAMES[site]} disconnected.`);
+});
 $("cookieFile").addEventListener("change", async e => {
-  const f = e.target.files[0]; if (!f) return;
+  const before = { ...accounts };
   try {
-    const r = await api("/api/cookies", { text: await f.text() });
-    setIg(r.instagram, true);
-    setMsg(r.instagram ? "Instagram connected." : "Saved, but that file has no Instagram login. Export it while on instagram.com.", !r.instagram);
+    let r;
+    for (const f of e.target.files) r = await api("/api/cookies", { text: await f.text() });
+    if (r) {
+      renderAccounts(r.accounts, true);
+      const added = Object.keys(NAMES).filter(k => r.accounts[k] && !before[k]).map(k => NAMES[k]);
+      setMsg(added.length ? `Connected: ${added.join(", ")}.`
+        : Object.values(r.accounts).some(Boolean) ? "Login updated."
+        : "Saved, but no YouTube, TikTok or Instagram login was in that file. Export it while signed in on the site.",
+        !Object.values(r.accounts).some(Boolean));
+    }
   } catch (err) { setMsg(err.message, true); }
   e.target.value = "";
 });
 $("cookieRemove").addEventListener("click", async () => {
-  await api("/api/cookies/remove", {}); setIg(false, false); setMsg("Instagram disconnected.");
+  await api("/api/cookies/remove", {}); renderAccounts({}, false); setMsg("All accounts disconnected.");
 });
 
 $("openFolder").addEventListener("click", () => fetch("/api/open-folder", { method: "POST", body: "{}" }));
@@ -416,10 +442,10 @@ fetch("/api/status").then(r => r.json()).then(s => {
   if (s.server) {
     $("openFolder").hidden = true;
     $("lede").textContent = "Paste a YouTube, TikTok or Instagram link. Files are kept for an hour, then deleted.";
-    document.querySelector("#iglogin .fine").textContent =
+    $("privacyNote").textContent =
       "The file is stored on your private Awnsh Grab server, behind your password, and resets when the server restarts. For a permanent login, add it as a Render Secret File named cookies.txt.";
   }
-  setIg(s.instagram, s.cookies);
+  renderAccounts(s.accounts, s.cookies);
 });
 </script>
 </body>

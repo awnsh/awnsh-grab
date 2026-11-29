@@ -78,36 +78,99 @@ def base_opts(cookies_browser: str | None = None) -> dict:
     return opts
 
 
-def instagram_logged_in() -> bool:
-    """True when cookies.txt holds an Instagram session cookie."""
-    if not COOKIES.exists():
-        return False
-    for line in COOKIES.read_text(encoding="utf-8", errors="ignore").splitlines():
+# Which cookies prove you're signed in to each site.
+SESSION_COOKIES = {
+    "youtube": ("youtube.com", {"LOGIN_INFO", "SID", "__Secure-1PSID", "__Secure-3PSID"}),
+    "tiktok": ("tiktok.com", {"sessionid", "sessionid_ss", "sid_tt"}),
+    "instagram": ("instagram.com", {"sessionid"}),
+}
+NAMES = {"youtube": "YouTube", "tiktok": "TikTok", "instagram": "Instagram"}
+
+
+def cookie_rows(text: str) -> list[list[str]]:
+    rows = []
+    for line in text.splitlines():
+        if line.startswith("#HttpOnly_"):  # HttpOnly cookies are written with this prefix
+            line = line[len("#HttpOnly_"):]
+        elif not line.strip() or line.startswith("#"):
+            continue
         parts = line.split("\t")
-        if len(parts) >= 7 and "instagram.com" in parts[0] and parts[5] == "sessionid":
-            return True
-    return False
+        if len(parts) >= 7:
+            rows.append(parts)
+    return rows
+
+
+def connected_accounts() -> dict[str, bool]:
+    """Which sites cookies.txt is signed in to."""
+    rows = cookie_rows(COOKIES.read_text(encoding="utf-8", errors="ignore")) if COOKIES.exists() else []
+    return {
+        site: any(domain in r[0] and r[5] in names for r in rows)
+        for site, (domain, names) in SESSION_COOKIES.items()
+    }
+
+
+def instagram_logged_in() -> bool:
+    return connected_accounts()["instagram"]
+
+
+def merge_cookies(new_text: str) -> None:
+    """Add a cookies.txt export to the saved one (newer values win), so each site can be added separately."""
+    keep = {}
+    for source in ((COOKIES.read_text(encoding="utf-8", errors="ignore") if COOKIES.exists() else ""), new_text):
+        for line in source.splitlines():
+            raw = line[len("#HttpOnly_"):] if line.startswith("#HttpOnly_") else line
+            parts = raw.split("\t")
+            if len(parts) >= 7 and not raw.startswith("#"):
+                keep[(parts[0], parts[2], parts[5])] = line
+    COOKIES.write_text("# Netscape HTTP Cookie File\n" + "\n".join(keep.values()) + "\n", encoding="utf-8")
+
+
+def remove_site_cookies(site: str) -> None:
+    if not COOKIES.exists():
+        return
+    domain = SESSION_COOKIES[site][0]
+    lines = [l for l in COOKIES.read_text(encoding="utf-8", errors="ignore").splitlines()
+             if domain not in l.split("\t")[0]]
+    if cookie_rows("\n".join(lines)):
+        COOKIES.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    else:
+        COOKIES.unlink()
 
 
 def clean_error(e: Exception, url: str = "") -> str:
     msg = re.sub(r"\x1b\[[0-9;]*m", "", str(e).replace("ERROR: ", "")).strip()
     low = msg.lower()
-    ig = detect_platform(url) == "instagram"
+    site = detect_platform(url)
+    name = NAMES.get(site, "This site")
+    signed_in = bool(site) and connected_accounts()[site]
 
     if any(k in low for k in ("decrypt", "cookie database", "could not copy", "cookies from browser")):
         return ("Couldn't read that browser's cookies (Chrome and Edge lock them). "
-                "Use 'Instagram login' with a cookies.txt file instead.")
-    if ig and any(k in low for k in ("empty media response", "login required", "rate-limit",
-                                     "not available", "requested content", "private")):
-        if instagram_logged_in():
-            return ("Instagram refused this post even with your login. It may be private, deleted, "
-                    "or your cookies.txt has expired - export a fresh one.")
-        return ("Instagram only shows this post to logged-in users. "
-                "Open 'Instagram login' below and add your cookies.txt.")
+                "Add a cookies.txt file under 'Accounts' instead.")
+
+    # Bot check (mostly YouTube on busy networks / servers)
+    if "not a bot" in low:
+        return (f"{name} wants to check you're not a bot. Connecting your {name} account under "
+                "'Accounts' usually fixes this.")
+
+    # Age-restricted / sensitive / login-only content
+    gated = ("confirm your age", "age-restricted", "age restricted", "inappropriate", "sensitive",
+             "comfortable for some", "login required", "log in", "sign in", "logged-in",
+             "empty media response", "requested content", "private")
+    if site and any(k in low for k in gated):
+        if signed_in:
+            return (f"{name} still blocked this video with your login. Check that account is 18+ "
+                    f"(age-verified) and can open the video in your browser. If it can, your login has "
+                    f"probably expired, so export a fresh cookies.txt.")
+        return (f"{name} only shows this video to signed-in adults (age-restricted or sensitive). "
+                f"Connect your {name} account under 'Accounts' below. The account must be 18+.")
+    if site == "instagram" and any(k in low for k in ("rate-limit", "not available")):
+        return "Instagram refused this post. Connect your Instagram account under 'Accounts' below."
+
     if any(k in low for k in ("does not contain any stream", "no audio", "audio codec")):
         msg = "This video has no audio track, so it can't be made into an MP3."
-        if ig and not instagram_logged_in():
-            msg += " Instagram strips audio for logged-out downloads - add your login under 'Instagram login'."
+        if site == "instagram" and not signed_in:
+            msg += " Instagram strips audio for logged-out downloads. Connect Instagram under 'Accounts'."
         return msg
     return msg
 
@@ -319,7 +382,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ffmpeg": bool(FFMPEG), "yt_dlp": yt_dlp.version.__version__,
                             "folder": str(DOWNLOADS), "cookies": COOKIES.exists(),
                             "server": SERVER_MODE, "auth": bool(PASSWORD),
-                            "instagram": instagram_logged_in()})
+                            "accounts": connected_accounts()})
         else:
             self.send_error(404)
 
@@ -359,17 +422,18 @@ class Handler(BaseHTTPRequestHandler):
 
         elif path == "/api/cookies":
             text = data.get("text") or ""
-            rows = [l for l in text.splitlines() if l.strip() and not l.startswith("#")]
-            if not rows or not all(len(l.split("\t")) >= 7 for l in rows[:20]):
+            if not cookie_rows(text):
                 return self.send_json({"error": "That isn't a cookies.txt file (Netscape format)."}, 400)
-            if not text.startswith("#"):
-                text = "# Netscape HTTP Cookie File\n" + text
-            COOKIES.write_text(text, encoding="utf-8")
-            self.send_json({"ok": True, "instagram": instagram_logged_in()})
+            merge_cookies(text)
+            self.send_json({"ok": True, "accounts": connected_accounts()})
 
         elif path == "/api/cookies/remove":
-            COOKIES.unlink(missing_ok=True)
-            self.send_json({"ok": True})
+            site = data.get("site")
+            if site in SESSION_COOKIES:
+                remove_site_cookies(site)
+            else:
+                COOKIES.unlink(missing_ok=True)
+            self.send_json({"ok": True, "accounts": connected_accounts()})
 
         elif path == "/api/open-folder":
             if SERVER_MODE or not hasattr(os, "startfile"):
